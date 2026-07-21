@@ -1,0 +1,866 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Altruva Member Portal API",
+    "description": "API untuk portal member Altruva Digital Ecosystem. Mencakup membership, referral program, points & rewards, learning platform, activity history, dan profile management.",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Altruva Developer Support",
+      "email": "api-support@altruva.io"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.altruva.io/v1",
+      "description": "Production server"
+    },
+    {
+      "url": "https://sandbox-api.altruva.io/v1",
+      "description": "Sandbox / testing server"
+    }
+  ],
+  "tags": [
+    { "name": "Dashboard", "description": "Ringkasan aktivitas dan status member" },
+    { "name": "Membership", "description": "Pengelolaan tier membership, renewal, dan upgrade" },
+    { "name": "Referral", "description": "Program referral dan tracking komisi" },
+    { "name": "Points & Rewards", "description": "Poin loyalitas dan katalog reward" },
+    { "name": "Learning", "description": "Platform pembelajaran, modul, dan kuis" },
+    { "name": "Activity", "description": "Riwayat aktivitas dan transaksi member" },
+    { "name": "Profile", "description": "Data profil dan informasi akun member" },
+    { "name": "Webhooks", "description": "Callback dari payment gateway (Midtrans)" }
+  ],
+  "security": [
+    { "bearerAuth": [] }
+  ],
+  "paths": {
+    "/dashboard": {
+      "get": {
+        "tags": ["Dashboard"],
+        "summary": "Ambil ringkasan dashboard member",
+        "description": "Mengembalikan status membership, poin, referral, dan aktivitas terbaru untuk halaman utama dashboard.",
+        "responses": {
+          "200": {
+            "description": "Ringkasan dashboard berhasil diambil",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DashboardSummary" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/membership": {
+      "get": {
+        "tags": ["Membership"],
+        "summary": "Ambil status membership saat ini",
+        "responses": {
+          "200": {
+            "description": "Detail membership aktif",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Membership" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/membership/plans": {
+      "get": {
+        "tags": ["Membership"],
+        "summary": "Ambil daftar paket membership yang tersedia",
+        "description": "Mengembalikan daftar tier (Starter, Silver, Gold, Platinum) beserta benefit dan harga.",
+        "responses": {
+          "200": {
+            "description": "Daftar paket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/MembershipPlan" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/membership/renew": {
+      "post": {
+        "tags": ["Membership"],
+        "summary": "Ajukan perpanjangan membership",
+        "description": "Membuat invoice dan QRIS baru untuk perpanjangan periode membership 30 hari.",
+        "responses": {
+          "201": {
+            "description": "Permintaan renewal berhasil dibuat, QRIS digenerate",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaymentInvoice" }
+              }
+            }
+          },
+          "409": { "description": "Sudah ada invoice renewal yang masih aktif" }
+        }
+      }
+    },
+    "/membership/upgrade": {
+      "post": {
+        "tags": ["Membership"],
+        "summary": "Ajukan upgrade tier membership",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["targetPlanId"],
+                "properties": {
+                  "targetPlanId": {
+                    "type": "string",
+                    "example": "gold",
+                    "description": "ID tier tujuan upgrade"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Permintaan upgrade berhasil dibuat, biaya prorated dihitung",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaymentInvoice" }
+              }
+            }
+          },
+          "400": { "description": "Target plan tidak valid atau lebih rendah dari plan saat ini" }
+        }
+      }
+    },
+    "/membership/payments/{invoiceId}/status": {
+      "get": {
+        "tags": ["Membership"],
+        "summary": "Cek status pembayaran QRIS",
+        "description": "Digunakan untuk polling status verifikasi otomatis dari Midtrans.",
+        "parameters": [
+          { "$ref": "#/components/parameters/InvoiceId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status pembayaran",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaymentStatus" }
+              }
+            }
+          },
+          "404": { "description": "Invoice tidak ditemukan" }
+        }
+      }
+    },
+    "/referral": {
+      "get": {
+        "tags": ["Referral"],
+        "summary": "Ambil kode dan link referral member",
+        "responses": {
+          "200": {
+            "description": "Data referral",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReferralInfo" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/referral/history": {
+      "get": {
+        "tags": ["Referral"],
+        "summary": "Ambil riwayat referral (berhasil & menunggu konfirmasi)",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageParam" },
+          { "$ref": "#/components/parameters/LimitParam" },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["success", "pending"] },
+            "description": "Filter berdasarkan status referral"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar riwayat referral",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ReferralEntry" }
+                    },
+                    "pagination": { "$ref": "#/components/schemas/Pagination" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/points": {
+      "get": {
+        "tags": ["Points & Rewards"],
+        "summary": "Ambil ringkasan poin member",
+        "responses": {
+          "200": {
+            "description": "Ringkasan poin",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PointsSummary" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rewards/catalog": {
+      "get": {
+        "tags": ["Points & Rewards"],
+        "summary": "Ambil katalog reward yang bisa ditukar",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["tech", "lifestyle", "service"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar reward",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/RewardItem" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rewards/redeem": {
+      "post": {
+        "tags": ["Points & Rewards"],
+        "summary": "Tukar poin dengan reward",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["rewardId"],
+                "properties": {
+                  "rewardId": { "type": "string", "example": "wireless-earbuds" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reward berhasil diklaim, poin terpotong",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RedemptionRequest" }
+              }
+            }
+          },
+          "400": { "description": "Poin tidak mencukupi" },
+          "409": { "description": "Stok reward habis" }
+        }
+      }
+    },
+    "/rewards/redemptions/{redemptionId}": {
+      "get": {
+        "tags": ["Points & Rewards"],
+        "summary": "Lacak status penukaran reward",
+        "parameters": [
+          {
+            "name": "redemptionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "RWD-20260720-0012"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status dan timeline redemption",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RedemptionTracking" }
+              }
+            }
+          },
+          "404": { "description": "Redemption tidak ditemukan" }
+        }
+      }
+    },
+    "/learning/courses": {
+      "get": {
+        "tags": ["Learning"],
+        "summary": "Ambil daftar konten learning platform",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["video", "module", "class", "webinar"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar konten pembelajaran",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CourseItem" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/learning/quizzes/{quizId}": {
+      "get": {
+        "tags": ["Learning"],
+        "summary": "Ambil detail kuis modul",
+        "parameters": [
+          { "name": "quizId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detail kuis dan pertanyaan",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Quiz" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/learning/quizzes/{quizId}/submit": {
+      "post": {
+        "tags": ["Learning"],
+        "summary": "Submit jawaban kuis",
+        "parameters": [
+          { "name": "quizId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["answers"],
+                "properties": {
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "questionId": { "type": "string" },
+                        "selectedOption": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hasil kuis, termasuk skor dan poin yang didapat",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuizResult" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/activity": {
+      "get": {
+        "tags": ["Activity"],
+        "summary": "Ambil riwayat aktivitas member",
+        "description": "Log gabungan dari membership, payment, referral, dan points activities.",
+        "parameters": [
+          { "$ref": "#/components/parameters/PageParam" },
+          { "$ref": "#/components/parameters/LimitParam" },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["all", "membership", "payments", "referral", "points"]
+            }
+          },
+          {
+            "name": "dateRange",
+            "in": "query",
+            "schema": { "type": "string", "example": "last_30_days" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar aktivitas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "summary": { "$ref": "#/components/schemas/ActivitySummary" },
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ActivityEntry" }
+                    },
+                    "pagination": { "$ref": "#/components/schemas/Pagination" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profile": {
+      "get": {
+        "tags": ["Profile"],
+        "summary": "Ambil data profil member",
+        "responses": {
+          "200": {
+            "description": "Data profil",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Profile" }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Profile"],
+        "summary": "Perbarui data profil",
+        "description": "Field `fullName` dan `nik` bersifat read-only setelah verifikasi KYC dan tidak dapat diubah melalui endpoint ini.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ProfileUpdateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil berhasil diperbarui",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Profile" }
+              }
+            }
+          },
+          "422": { "description": "Mencoba mengubah field yang terkunci (fullName/nik)" }
+        }
+      }
+    },
+    "/webhooks/midtrans-notification": {
+      "post": {
+        "tags": ["Webhooks"],
+        "summary": "Callback notifikasi pembayaran dari Midtrans",
+        "description": "Dipanggil oleh Midtrans setelah transaksi QRIS berhasil/gagal untuk memicu verifikasi otomatis membership.",
+        "security": [{ "midtransSignature": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MidtransNotification" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Notifikasi diterima dan diproses" },
+          "401": { "description": "Signature key tidak valid" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "midtransSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Midtrans-Signature"
+      }
+    },
+    "parameters": {
+      "InvoiceId": {
+        "name": "invoiceId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" },
+        "example": "INV/2024/ALT/8832-RNW"
+      },
+      "PageParam": {
+        "name": "page",
+        "in": "query",
+        "schema": { "type": "integer", "default": 1 }
+      },
+      "LimitParam": {
+        "name": "limit",
+        "in": "query",
+        "schema": { "type": "integer", "default": 20 }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Token tidak valid atau kadaluarsa",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string", "example": "UNAUTHORIZED" },
+          "message": { "type": "string", "example": "Token akses tidak valid" }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "integer", "example": 1 },
+          "limit": { "type": "integer", "example": 20 },
+          "totalItems": { "type": "integer", "example": 156 },
+          "totalPages": { "type": "integer", "example": 8 }
+        }
+      },
+      "DashboardSummary": {
+        "type": "object",
+        "properties": {
+          "memberName": { "type": "string", "example": "Cindy" },
+          "memberTier": { "type": "string", "example": "Silver" },
+          "membershipStatus": {
+            "type": "string",
+            "enum": ["active", "pending_activation", "expired"]
+          },
+          "daysRemaining": { "type": "integer", "example": 24 },
+          "rewardPoints": { "type": "integer", "example": 1250 },
+          "totalReferrals": { "type": "integer", "example": 12 },
+          "rewardsCollected": { "type": "integer", "example": 3 },
+          "pointMilestone": {
+            "type": "object",
+            "properties": {
+              "pointsToNextTier": { "type": "integer", "example": 250 },
+              "nextTierName": { "type": "string", "example": "Gold" }
+            }
+          },
+          "upcomingEvents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/EventSummary" }
+          },
+          "recentActivity": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ActivityEntry" }
+          }
+        }
+      },
+      "EventSummary": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "example": "Growth Mindset Webinar" },
+          "date": { "type": "string", "format": "date-time" },
+          "location": { "type": "string", "example": "Online" },
+          "host": { "type": "string", "example": "David K." }
+        }
+      },
+      "Membership": {
+        "type": "object",
+        "properties": {
+          "memberId": { "type": "string", "example": "ALT-2024-8832" },
+          "tierName": { "type": "string", "example": "Silver" },
+          "status": { "type": "string", "enum": ["active", "expired", "pending"] },
+          "startedAt": { "type": "string", "format": "date" },
+          "activeUntil": { "type": "string", "format": "date" },
+          "progressPercentage": { "type": "integer", "example": 80 },
+          "daysRemaining": { "type": "integer", "example": 24 },
+          "referralBonusPercentage": { "type": "integer", "example": 10 }
+        }
+      },
+      "MembershipPlan": {
+        "type": "object",
+        "properties": {
+          "planId": { "type": "string", "example": "gold" },
+          "name": { "type": "string", "example": "Gold" },
+          "priceIdr": { "type": "integer", "example": 299000 },
+          "durationDays": { "type": "integer", "example": 30 },
+          "referralBonusPercentage": { "type": "integer", "example": 20 },
+          "benefits": {
+            "type": "array",
+            "items": { "type": "string" },
+            "example": ["20% Referral Bonus", "Priority Support 24/7", "Expert Webinars"]
+          },
+          "isCurrentPlan": { "type": "boolean" },
+          "isRecommended": { "type": "boolean" }
+        }
+      },
+      "PaymentInvoice": {
+        "type": "object",
+        "properties": {
+          "invoiceNumber": { "type": "string", "example": "INV/2024/ALT/8832-RNW" },
+          "type": { "type": "string", "enum": ["renewal", "upgrade", "new_registration"] },
+          "totalAmountIdr": { "type": "integer", "example": 199000 },
+          "qrisImageUrl": { "type": "string", "format": "uri" },
+          "paymentMethod": { "type": "string", "example": "QRIS - Midtrans" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "status": {
+            "type": "string",
+            "enum": ["waiting_payment", "verifying", "paid", "expired", "failed"]
+          }
+        }
+      },
+      "PaymentStatus": {
+        "type": "object",
+        "properties": {
+          "invoiceNumber": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["waiting_payment", "verifying", "paid", "expired", "failed"]
+          },
+          "verifiedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "newExpiryDate": { "type": "string", "format": "date", "nullable": true }
+        }
+      },
+      "ReferralInfo": {
+        "type": "object",
+        "properties": {
+          "referralCode": { "type": "string", "example": "CIN8964" },
+          "referralLink": { "type": "string", "example": "altruva.io/ref/cindy_m" },
+          "totalReferrals": { "type": "integer", "example": 18 },
+          "referralPoints": { "type": "integer", "example": 1800 },
+          "referralBonusIdr": { "type": "integer", "example": 2700000 },
+          "pendingConfirmation": { "type": "integer", "example": 3 }
+        }
+      },
+      "ReferralEntry": {
+        "type": "object",
+        "properties": {
+          "referredName": { "type": "string", "example": "John Doe" },
+          "joinedAt": { "type": "string", "format": "date-time" },
+          "status": { "type": "string", "enum": ["success", "pending"] },
+          "bonusEarnedIdr": { "type": "integer", "example": 150000 }
+        }
+      },
+      "PointsSummary": {
+        "type": "object",
+        "properties": {
+          "availablePoints": { "type": "integer", "example": 1850 },
+          "lifetimePoints": { "type": "integer", "example": 3250 },
+          "rewardsAvailableCount": { "type": "integer", "example": 12 },
+          "tierAdvantage": { "type": "string", "example": "Gold Member - Tier Advantage Active" },
+          "earnRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "activity": { "type": "string", "example": "Referral" },
+                "points": { "type": "string", "example": "+100 pts" }
+              }
+            }
+          }
+        }
+      },
+      "RewardItem": {
+        "type": "object",
+        "properties": {
+          "rewardId": { "type": "string", "example": "wireless-earbuds" },
+          "name": { "type": "string", "example": "Wireless Earbuds" },
+          "category": { "type": "string", "enum": ["tech", "lifestyle", "service"] },
+          "description": { "type": "string" },
+          "pointsCost": { "type": "integer", "example": 2000 },
+          "stock": { "type": "integer", "example": 12 }
+        }
+      },
+      "RedemptionRequest": {
+        "type": "object",
+        "properties": {
+          "redemptionId": { "type": "string", "example": "RWD-20260720-0012" },
+          "rewardName": { "type": "string", "example": "Wireless Earbuds - Pro Series" },
+          "pointsUsed": { "type": "integer", "example": 2000 },
+          "remainingBalance": { "type": "integer", "example": 350 },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "estimatedArrival": { "type": "string", "example": "3-5 Business Days" },
+          "status": { "type": "string", "enum": ["processing", "shipped", "completed"] }
+        }
+      },
+      "RedemptionTracking": {
+        "type": "object",
+        "properties": {
+          "redemptionId": { "type": "string" },
+          "rewardName": { "type": "string" },
+          "status": { "type": "string", "enum": ["processing", "shipped", "completed"] },
+          "pointValue": { "type": "integer" },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": { "type": "string", "example": "Verification in Progress" },
+                "completedAt": { "type": "string", "format": "date-time", "nullable": true },
+                "isActive": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      },
+      "CourseItem": {
+        "type": "object",
+        "properties": {
+          "courseId": { "type": "string" },
+          "title": { "type": "string", "example": "Investment Foundations for 2024" },
+          "type": { "type": "string", "enum": ["video", "module", "class", "webinar"] },
+          "level": { "type": "string", "enum": ["beginner", "intermediate", "advanced"] },
+          "instructor": { "type": "string", "example": "Dr. Elias Vance" },
+          "durationMinutes": { "type": "integer", "example": 12 },
+          "fileUrl": { "type": "string", "format": "uri", "nullable": true }
+        }
+      },
+      "Quiz": {
+        "type": "object",
+        "properties": {
+          "quizId": { "type": "string" },
+          "courseName": { "type": "string", "example": "Digital Marketing Masterclass" },
+          "moduleName": { "type": "string", "example": "Module 4: Market Research" },
+          "passingScorePercentage": { "type": "integer", "example": 70 },
+          "pointsOnCompletion": { "type": "integer", "example": 500 },
+          "timeLimitMinutes": { "type": "integer", "example": 20 },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": { "type": "string" },
+                "questionText": { "type": "string" },
+                "options": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "QuizResult": {
+        "type": "object",
+        "properties": {
+          "quizId": { "type": "string" },
+          "score": { "type": "integer", "example": 90 },
+          "maxScore": { "type": "integer", "example": 100 },
+          "passed": { "type": "boolean", "example": true },
+          "pointsEarned": { "type": "integer", "example": 100 }
+        }
+      },
+      "ActivitySummary": {
+        "type": "object",
+        "properties": {
+          "totalActivities": { "type": "integer", "example": 156 },
+          "pointsEarned": { "type": "integer", "example": 3250 },
+          "totalPayments": { "type": "integer", "example": 8 },
+          "totalRedeemed": { "type": "integer", "example": 5 }
+        }
+      },
+      "ActivityEntry": {
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "payment_uploaded",
+              "membership_activated",
+              "webinar_joined",
+              "daily_login_reward",
+              "referral_success",
+              "reward_redemption",
+              "quiz_completed",
+              "membership_upgrade"
+            ]
+          },
+          "title": { "type": "string", "example": "Referral Success" },
+          "description": { "type": "string", "example": "John Doe joined using your link." },
+          "pointsChange": { "type": "integer", "nullable": true, "example": 100 },
+          "amountIdr": { "type": "integer", "nullable": true },
+          "status": { "type": "string", "enum": ["completed", "processing", "paid"] },
+          "occurredAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "fullName": { "type": "string", "readOnly": true, "example": "Cindy Nur Khoiriyah" },
+          "nik": { "type": "string", "readOnly": true, "example": "3578XXXXXXXXXXXX" },
+          "phoneNumber": { "type": "string", "example": "081234567890" },
+          "email": { "type": "string", "format": "email" },
+          "province": { "type": "string", "example": "East Java" },
+          "city": { "type": "string", "example": "Malang" },
+          "fullAddress": { "type": "string" },
+          "postalCode": { "type": "string", "example": "65141" },
+          "dateOfBirth": { "type": "string", "format": "date" },
+          "gender": { "type": "string", "enum": ["male", "female"] },
+          "currentTier": { "type": "string", "example": "Gold Member" },
+          "membershipExpiry": { "type": "string", "format": "date" }
+        }
+      },
+      "ProfileUpdateRequest": {
+        "type": "object",
+        "description": "fullName dan nik tidak boleh disertakan; akan ditolak dengan 422 jika ada.",
+        "properties": {
+          "phoneNumber": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "province": { "type": "string" },
+          "city": { "type": "string" },
+          "fullAddress": { "type": "string" },
+          "postalCode": { "type": "string" },
+          "gender": { "type": "string", "enum": ["male", "female"] }
+        }
+      },
+      "MidtransNotification": {
+        "type": "object",
+        "properties": {
+          "order_id": { "type": "string", "example": "INV-2024-ALT-8832-RNW" },
+          "transaction_status": { "type": "string", "example": "settlement" },
+          "payment_type": { "type": "string", "example": "qris" },
+          "gross_amount": { "type": "string", "example": "199000.00" },
+          "signature_key": { "type": "string" }
+        }
+      }
+    }
+  }
+}

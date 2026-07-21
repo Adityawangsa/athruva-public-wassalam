@@ -1,0 +1,33 @@
+### ========================================
+### TEST MEMBER (V2 API)
+### ========================================
+
+### 1. Login Member (Untuk mendapatkan Bearer Token)
+POST http://127.0.0.1:8000/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+    "identifier": "rifqi@email.com",
+    "password": "Password123"
+}
+
+### (CATATAN: Copy "access_token" dari response login di atas untuk dipakai di request bawah ini)
+
+### 2. Dapatkan Data Profile (Membutuhkan Token Member)
+GET http://127.0.0.1:8000/api/v1/member/profile
+Authorization: Bearer 3|aMTPXsKHIcJJxgNFLKhFttoKci1V3lbPohlloabs91356484
+
+### ========================================
+### TEST ADMIN
+### ========================================
+
+### 3. Login Admin
+POST http://127.0.0.1:8000/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+    "identifier": "admin@email.com",
+    "password": "Password123"
+}
